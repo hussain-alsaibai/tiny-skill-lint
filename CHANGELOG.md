@@ -7,6 +7,31 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added — E020, a claimed percentage with no measurement
+
+`--claims` reports a `description` that contains a percentage and an effect
+word (`faster`, `reduces`, `fewer`, `improves`, …) while the file names no
+measurement: no `## Benchmark`/`## Results` heading, no run count, no
+`measured on …`, no `median`/`p95`/`tok/s`, no `before -> after`, no
+`benchmark:` frontmatter key. Warn by default, error under `--strict`.
+
+The rule is narrow on purpose. `247K val/s`, `12 KB`, `100% offline` and
+`covers 80% of the cases` do not fire — a rate, a size, a licence and a
+coverage claim are facts about the artifact. `test_claim_lint.py` asserts both
+directions, plus a control that deletes the measurement from a passing file and
+watches the same sentence flip to E020. Without that control a rule that never
+fires would pass every negative case.
+
+The field note is `reports/2026-12-01-claims-need-a-measurement.md`; it names
+three real repos from the 2026-12-01 window whose descriptions make the claim,
+and which of them ship the measurement.
+
+### Fixed — the README's test badge went stale three releases ago
+
+It read 36/36 while the suite had 97 outcomes. Now 113/113, and the paragraph
+under "running the tests" says the same number. A badge is a claim like any
+other; this is the one E020 cannot catch because it has no percentage.
+
 ### Fixed
 
 - None yet.

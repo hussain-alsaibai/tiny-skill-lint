@@ -4,7 +4,7 @@ Zero-dependency SKILL.md tooling: a frontmatter linter **and** a prompt-injectio
 
 [![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-97%2F97-brightgreen.svg)
+[![Tests](https://img.shields.io/badge/tests-113%2F113-brightgreen.svg)
 [![CI](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml/badge.svg)](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml)
 
 `tiny-skill-lint` validates the frontmatter of `SKILL.md` files against a flat-key
@@ -133,6 +133,29 @@ JSON form usable directly as a CI gate:
 | E017 | warn  | `description` first sentence is > 100 chars (no clear lead) |
 | E018 | error | Invalid `version` semver (E006 supersedes; E018 retained for compat) |
 | E019 | error | `name` does not match the parent directory name (agentskills.io spec) |
+| E020 | warn  | `description` claims an effect ("41% faster") and the file names no measurement (opt-in: `--claims`) |
+
+## Claims: does the percentage have a source?
+
+A skill's `description` is the line a model reads before loading anything. A
+percentage there is a hypothesis about a workload, and the workload is usually
+the author's — three of the top skill repos in the 2026-12-01 GitHub window
+advertise one, and only two of them ship the measurement.
+
+```bash
+tiny-skill-lint skills/ --claims              # E020, warn
+tiny-skill-lint skills/ --claims --strict     # E020 becomes an error
+```
+
+E020 fires only when a `description` has **both** a percentage and an effect
+word (`faster`, `reduces`, `fewer`, `improves`, …) and the file names no
+measurement anywhere — a `## Benchmark`/`## Results` heading, `N runs`,
+`measured on …`, `median`/`p95`/`tok/s`, `before -> after`, or a `benchmark:`
+frontmatter key. `247K val/s`, `12 KB`, `100% offline` and `covers 80% of the
+cases` do not fire: a rate, a size, a licence and a coverage claim are facts
+about the artifact, not claims about an effect.
+
+See [reports/2026-12-01-claims-need-a-measurement.md](reports/2026-12-01-claims-need-a-measurement.md).
 
 ## Configuration
 
@@ -156,7 +179,7 @@ JSON form usable directly as a CI gate:
 python -m pytest -v
 ```
 
-35 tests, stdlib only. CI runs them across Python 3.8–3.12 and then dogfoods the
+113 tests, stdlib only. CI runs them across Python 3.8–3.12 and then dogfoods the
 linter against `examples/skill-authoring/SKILL.md`, so the bundled example cannot drift away from
 what the linter accepts.
 
