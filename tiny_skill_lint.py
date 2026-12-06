@@ -22,7 +22,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 # --- 19-code error catalogue (E001..E019) ---
 # Levels: 'error', 'warn', 'off'. Strict mode promotes 'warn' to 'error'.
@@ -306,6 +306,11 @@ def main(argv=None):
     parser.add_argument("--format", choices=["human", "json"], default="human")
     parser.add_argument("--strict", action="store_true", help="Promote warnings to errors")
     parser.add_argument("--config", type=Path, default=None, help="Path to lint.config.json")
+    parser.add_argument(
+        "--claims",
+        action="store_true",
+        help="Also report effect claims in `description` with no named measurement (E020)",
+    )
     args = parser.parse_args(argv)
 
     config = _load_config(args.config)
@@ -315,6 +320,17 @@ def main(argv=None):
     paths = [Path(p) for p in args.paths]
     records = lint_paths(paths, config)
     records = _apply_strict(records, config.get("strict", False))
+
+    if args.claims or config.get("claims"):
+        from claim_lint import scan_claim
+
+        for p in paths:
+            files = [p] if p.is_file() else sorted(p.rglob("SKILL.md"))
+            for f in files:
+                if not f.exists():
+                    continue
+                for c in scan_claim(f.read_text(encoding="utf-8"), str(f)):
+                    records.append(LintRecord(c.path, c.code, c.level, c.message, c.line))
 
     if args.format == "json":
         print(json.dumps([asdict(r) for r in records], indent=2))
