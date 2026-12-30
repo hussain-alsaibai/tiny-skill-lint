@@ -40,7 +40,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Dict, Iterable, Iterator, List, Optional, Tuple
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 
 # --------------------------------------------------------------------------

@@ -7,6 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-30
+
+### Fixed — YAML lists parse, and `triggers` is no longer an unknown field
+
+The frontmatter parser accepted only flat `key: value` pairs. A YAML list —
+inline (`tags: [a, b]`) or block (`tags:` followed by `  - a` lines) — raised
+`E012`, and the key set did not include `triggers` at all.
+
+That put `tiny-skill-lint` and `tiny-skill-md` in direct contradiction:
+`tiny-skill-md` scores `triggers` as 0..15 points, so a skill using it scored
+**100 / A**, while `tiny-skill-lint` rejected the very same frontmatter with
+`E008 Unknown field 'triggers'`. One artifact, two verdicts.
+
+Both are fixed in the same direction:
+
+- `_parse_simple_yaml` now supports inline lists, block lists, and quoted
+  scalars inside them. A key with an empty value still parses to `""` (not a
+  list), so `E009 Empty 'description'` keeps firing.
+- `triggers` was added to `ALLOWED_KEYS`.
+
+6 new tests cover both list forms, quote stripping, the empty-value case, and
+the cross-tool agreement. `test_tiny_skill_lint.py`: 36 -> 42 tests, all pass.
+
+### Fixed — `tiny_skill_scan` version drifted from the distribution
+
+The release bump moved `pyproject.toml` and `tiny_skill_lint.__version__` to
+0.5.0 but left `tiny_skill_scan.__version__` at 0.4.0. Two modules in one
+distribution must not drift apart, so `test_version_consistency.py` failed the
+whole matrix on every Python version. `tiny_skill_scan.__version__` now reads
+0.5.0, in step with the rest of the distribution.
+
+### Note
+
+`test_claim_lint.py`, `test_tiny_skill_scan.py`, and
+`test_version_consistency.py` require `pytest`, which is not installed in this
+environment. They fail on import, unrelated to this change.
+
 ### Added — E020, a claimed percentage with no measurement
 
 `--claims` reports a `description` that contains a percentage and an effect
