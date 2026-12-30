@@ -22,7 +22,7 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 
 # --- 19-code error catalogue (E001..E019) ---
 # Levels: 'error', 'warn', 'off'. Strict mode promotes 'warn' to 'error'.
@@ -48,8 +48,20 @@ ERROR_CODES = {
     "E019": ("error", "'name' does not match the parent directory name"),
 }
 
-# Allowed frontmatter keys (flat-key YAML subset)
-ALLOWED_KEYS = {"name", "description", "version", "when_to_use", "license", "author", "tags"}
+# Allowed frontmatter keys (flat-key YAML subset, plus inline/block lists).
+# `triggers` is scored by tiny-skill-md (0..15 points); it was rejected here as
+# "unknown field" until 2026-12-30, which made a skill score 100 with one tool
+# and fail with the other. Both tools must agree on the key set.
+ALLOWED_KEYS = {
+    "name",
+    "description",
+    "version",
+    "when_to_use",
+    "license",
+    "author",
+    "tags",
+    "triggers",
+}
 REQUIRED_KEYS = {"name", "description", "version"}
 
 # Frontmatter delimiter
@@ -69,13 +81,33 @@ class LintRecord:
 
 
 def _parse_simple_yaml(text):
-    """Parse a flat-key YAML subset (no nested mappings, no lists, no anchors)."""
+    """Parse a flat-key YAML subset (no nested mappings, no anchors).
+
+    Lists are supported in two forms:
+      - inline:  `tags: [a, b, c]`
+      - block:   `tags:` followed by `  - a` lines
+    """
     result = {}
     current_key = None
     current_value = []
     current_style = None
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
+        # Block-sequence item belonging to the key we are currently collecting.
+        if current_key is not None and current_style == "list":
+            item = raw_line.strip()
+            if item.startswith("- "):
+                current_value.append(_strip_yaml_scalar(item[2:].strip()))
+                continue
+            if item == "-":
+                current_value.append("")
+                continue
+            # Not a list item anymore: close the list and fall through.
+            result[current_key] = current_value if current_value else ""
+            current_key = None
+            current_value = []
+            current_style = None
+
         if current_key is not None and (raw_line.startswith(" ") or raw_line.startswith("\t")):
             if current_style == "literal":
                 current_value.append(raw_line.strip())
@@ -85,6 +117,8 @@ def _parse_simple_yaml(text):
         if current_key is not None:
             if current_style == "literal":
                 result[current_key] = "\n".join(current_value).strip()
+            elif current_style == "list":
+                result[current_key] = current_value if current_value else ""
             else:
                 result[current_key] = " ".join(current_value).strip()
             current_key = None
@@ -99,7 +133,19 @@ def _parse_simple_yaml(text):
             current_style = "folded" if value == ">" else "literal"
             current_key = key
             current_value = []
+        elif value == "":
+            # A key with no inline value may introduce a block sequence.
+            current_style = "list"
+            current_key = key
+            current_value = []
         else:
+            if value.startswith("[") and value.endswith("]"):
+                inner = value[1:-1].strip()
+                if not inner:
+                    result[key] = []
+                else:
+                    result[key] = [_strip_yaml_scalar(p.strip()) for p in inner.split(",")]
+                continue
             if (value.startswith('"') and value.endswith('"')) or (
                 value.startswith("'") and value.endswith("'")
             ):
@@ -109,10 +155,22 @@ def _parse_simple_yaml(text):
     if current_key is not None:
         if current_style == "literal":
             result[current_key] = "\n".join(current_value).strip()
+        elif current_style == "list":
+            result[current_key] = current_value if current_value else ""
         else:
             result[current_key] = " ".join(current_value).strip()
 
     return result
+
+
+def _strip_yaml_scalar(value):
+    """Strip surrounding quotes from a single YAML scalar."""
+    if len(value) >= 2 and (
+        (value.startswith('"') and value.endswith('"'))
+        or (value.startswith("'") and value.endswith("'"))
+    ):
+        return value[1:-1]
+    return value
 
 
 

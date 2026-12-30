@@ -162,6 +162,42 @@ class TestYAMLParsing(unittest.TestCase):
         codes = [r.code for r in recs]
         self.assertIn("E012", codes)
 
+    def test_block_list_parses(self):
+        p = make_skill("---\nname: foo-bar\ndescription: A test.\nversion: 1.0.0\nwhen_to_use: x\ntriggers:\n  - first trigger\n  - second trigger\n---\n")
+        recs = tsl.lint_file(p)
+        codes = [r.code for r in recs]
+        self.assertNotIn("E012", codes)
+        self.assertNotIn("E008", codes)
+
+    def test_inline_list_parses(self):
+        p = make_skill('---\nname: foo-bar\ndescription: A test.\nversion: 1.0.0\nwhen_to_use: x\ntriggers: ["one", "two"]\n---\n')
+        recs = tsl.lint_file(p)
+        codes = [r.code for r in recs]
+        self.assertNotIn("E012", codes)
+        self.assertNotIn("E008", codes)
+
+    def test_triggers_is_an_allowed_field(self):
+        # tiny-skill-md scores `triggers` (0..15). The linter used to reject it
+        # as an unknown field, so a skill scored 100 with one tool and failed
+        # with the other. The two tools must agree on the key set.
+        p = make_skill("---\nname: foo-bar\ndescription: A test.\nversion: 1.0.0\nwhen_to_use: x\ntriggers: [\"one\"]\n---\n")
+        recs = tsl.lint_file(p)
+        codes = [r.code for r in recs]
+        self.assertNotIn("E008", codes)
+
+    def test_inline_list_values_are_stripped(self):
+        parsed = tsl._parse_simple_yaml('tags: [a, "b", \'c\']')
+        self.assertEqual(parsed["tags"], ["a", "b", "c"])
+
+    def test_block_list_values_are_stripped(self):
+        parsed = tsl._parse_simple_yaml("tags:\n  - a\n  - \"b\"\n")
+        self.assertEqual(parsed["tags"], ["a", "b"])
+
+    def test_empty_key_value_stays_a_string(self):
+        # `description:` with nothing after it must stay "" so E009 still fires.
+        parsed = tsl._parse_simple_yaml("description:\n")
+        self.assertEqual(parsed["description"], "")
+
 
 class TestStrictMode(unittest.TestCase):
     def test_strict_promotes_warnings(self):
