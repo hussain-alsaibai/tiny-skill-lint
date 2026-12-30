@@ -30,6 +30,14 @@ Both are fixed in the same direction:
 6 new tests cover both list forms, quote stripping, the empty-value case, and
 the cross-tool agreement. `test_tiny_skill_lint.py`: 36 -> 42 tests, all pass.
 
+### Fixed — `tiny_skill_scan` version drifted from the distribution
+
+The release bump moved `pyproject.toml` and `tiny_skill_lint.__version__` to
+0.5.0 but left `tiny_skill_scan.__version__` at 0.4.0. Two modules in one
+distribution must not drift apart, so `test_version_consistency.py` failed the
+whole matrix on every Python version. `tiny_skill_scan.__version__` now reads
+0.5.0, in step with the rest of the distribution.
+
 ### Note
 
 `test_claim_lint.py`, `test_tiny_skill_scan.py`, and
