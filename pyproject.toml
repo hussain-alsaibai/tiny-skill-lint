@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "tiny-skill-lint"
-version = "0.6.0"
-description = "Zero-dependency SKILL.md tooling: frontmatter linter (28 codes) plus a prompt-injection scanner for the skill body. Stdlib-only."
+version = "0.7.0"
+description = "Zero-dependency SKILL.md tooling: frontmatter linter (29 codes) plus a prompt-injection scanner for the skill body. Stdlib-only."
 readme = "README.md"
 license = {text = "MIT"}
 requires-python = ">=3.8"
@@ -36,4 +36,17 @@ tiny-skill-lint = "tiny_skill_lint:main"
 tiny-skill-scan = "tiny_skill_scan:main"
 
 [tool.setuptools]
-py-modules = ["tiny_skill_lint", "tiny_skill_scan"]
+# `strict_yaml` and `claim_lint` MUST be listed here. Both are imported at
+# runtime -- `strict_yaml` at module scope, `claim_lint` behind the opt-in
+# `--claims` flag -- and `py-modules` is an explicit allow-list: setuptools
+# installs exactly what is named here and nothing else.
+#
+# With `strict_yaml` missing, the installed wheel raises ModuleNotFoundError
+# on `import tiny_skill_lint`, so every user of the published package gets an
+# ImportError instead of a linter. With `claim_lint` missing, `--claims`
+# dies at the flag instead of running.
+#
+# The test suite did not catch either one because pytest runs from the repo
+# root, where both modules are importable from the current working directory.
+# `test_package_contents.py` asserts this from both sides.
+py-modules = ["tiny_skill_lint", "tiny_skill_scan", "strict_yaml", "claim_lint"]

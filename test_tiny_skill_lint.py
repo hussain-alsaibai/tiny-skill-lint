@@ -312,10 +312,30 @@ class TestFirstSentenceRegression(unittest.TestCase):
 
 
 class TestErrorCatalogue(unittest.TestCase):
-    def test_28_codes_present(self):
-        # E001-E019 (19 codes) plus E021-E029 (9 spec-compliance codes).
-        # E020 is the opt-in claims code and lives in claim_lint.py.
-        self.assertEqual(len(tsl.ERROR_CODES), 28)
+    def test_catalogue_is_contiguous_and_complete(self):
+        """The catalogue is a contiguous E001..E0NN run with one hole.
+
+        This asserts the SHAPE rather than a literal count. A literal
+        count is a number that has to be edited every time a code is
+        added, and the first person to add a code without editing the
+        test sees a red build that reads like "the catalogue is wrong"
+        rather than "the test is stale". E020 is the deliberate hole: it
+        is the opt-in claims code and lives in claim_lint.py.
+
+        The expected set is derived from the codes themselves rather than
+        hard-coded, so adding E031 does not break this test -- it only
+        breaks if the catalogue grows a hole or a duplicate.
+        """
+        codes = set(tsl.ERROR_CODES)
+        # Every code except the E020 hole must be present, and nothing may
+        # sit outside the contiguous E001..E0NN run.
+        numbers = {int(c[1:]) for c in codes}
+        expected = {f"E{i:03d}" for i in range(1, max(numbers) + 1)} - {"E020"}
+        self.assertEqual(codes - expected, set(), "unexpected codes present")
+        self.assertEqual(expected - codes, set(), "codes missing from the catalogue")
+        # E030 is the strict-YAML parity code: the linter must agree with
+        # the official validator on the same file.
+        self.assertIn("E030", codes)
 
     def test_codes_are_e001_to_e019(self):
         for i in range(1, 20):
@@ -328,6 +348,12 @@ class TestErrorCatalogue(unittest.TestCase):
     def test_e020_is_not_in_the_catalogue(self):
         # E020 belongs to claim_lint.py, not the frontmatter catalogue.
         self.assertNotIn("E020", tsl.ERROR_CODES)
+
+    def test_e030_is_a_strict_yaml_error(self):
+        """E030 must be an error, and it must name strict YAML."""
+        severity, message = tsl.ERROR_CODES["E030"]
+        self.assertEqual(severity, "error")
+        self.assertIn("strict YAML", message)
 
 
 class TestDirectoryNameMatch(unittest.TestCase):

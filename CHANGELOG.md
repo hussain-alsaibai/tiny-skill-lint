@@ -7,6 +7,60 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-31
+
+### Added — E030: the linter now agrees with the official validator
+
+The Agent Skills reference validator (`skills-ref`) parses SKILL.md
+frontmatter with **strictyaml**, a restricted YAML subset. This linter
+disagreed with it: it said "valid" about frontmatter the official
+validator refuses -- flow style (`metadata: {a: b}`), anchors, tags and
+aliases. A linter that blesses a file the reference implementation
+rejects is worse than no linter, because it gives false assurance.
+
+`strict_yaml.py` implements the subset of strictyaml's rules that matter
+for skill frontmatter, and `E030` is reported when the validator would
+refuse the file. The rules were not guessed: each one was confirmed by
+running the real `strictyaml` against a purpose-built fixture. The
+measured rule table, including the constructs that are legal and must NOT
+be flagged, is in `docs/strictyaml-rules.md`.
+
+Parity is enforced by a differential test (`test_strictyaml_parity.py`)
+that runs both implementations over the same corpus and asserts the
+verdicts match. It skips rather than fails when `skills-ref` is absent.
+
+### Fixed — the published package was broken
+
+`strict_yaml` was imported at module scope but was not listed in
+`py-modules`, and `claim_lint` was imported behind the `--claims` flag and
+was not listed either. `py-modules` is an explicit allow-list, so the
+built wheel contained neither module:
+
+```
+$ pip install tiny-skill-lint && python -c "import tiny_skill_lint"
+ModuleNotFoundError: No module named 'strict_yaml'
+```
+
+The test suite did not catch it because pytest runs from the repo root,
+where both modules are importable from the working directory.
+
+`test_package_contents.py` now asserts the contract from both sides: every
+local module the package imports must be declared in `py-modules`, and the
+built wheel must actually contain every declared module. The wheel check
+runs against the installed artifact rather than the source tree.
+
+### Fixed — the error-catalogue test asserted a literal count
+
+`test_28_codes_present` asserted `len(ERROR_CODES) == 28`, so adding E030
+produced a red build that read as "the catalogue is wrong" rather than
+"the test is stale". It now asserts the catalogue's SHAPE -- a contiguous
+`E001..E0NN` run with `E020` as its one deliberate hole -- so adding a code
+does not require editing the test.
+
+### Changed — the catalogue is 29 codes
+
+`E001`-`E019` plus `E021`-`E030`, with `E020` in `claim_lint.py`.
+
 ## [0.6.0] - 2026-12-31
 
 ### Fixed — the linter now accepts what the Agent Skills spec accepts

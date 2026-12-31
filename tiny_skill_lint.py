@@ -22,7 +22,9 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
 
-__version__ = "0.6.0"
+from strict_yaml import check_strict_yaml
+
+__version__ = "0.7.0"
 
 # --- 28-code error catalogue (E001..E019, E021..E029) ---
 # E020 lives in claim_lint.py (the opt-in --claims pass), not here.
@@ -56,6 +58,7 @@ ERROR_CODES = {
     "E027": ("error", "'metadata' values must be strings"),
     "E028": ("error", "'allowed-tools' must be a space-separated string"),
     "E029": ("warn", "Field is an OpenClaw extension, not an Agent Skills spec field"),
+    "E030": ("error", "Frontmatter is not valid strict YAML (the official validator rejects it)"),
 }
 
 # Allowed frontmatter keys.
@@ -111,7 +114,6 @@ FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?", re.DOTALL)
 KEY_VALUE_RE = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_-]*):\s*(.*)$")
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+([-.+].+)?$")
 KEBAB_RE = re.compile(r"^[a-z][a-z0-9-]*[a-z0-9]$")
-
 
 @dataclass
 class LintRecord:
@@ -269,7 +271,6 @@ def _strip_yaml_scalar(value):
     return value
 
 
-
 def _parse_frontmatter(content):
     """Extract and parse the frontmatter block. Returns (data, body_offset)."""
     m = FRONTMATTER_RE.match(content)
@@ -340,6 +341,16 @@ def lint_file(path, config=None):
     except ValueError as e:
         records.append(LintRecord(str(path), "E012", "error", str(e), 0))
         return records
+
+    # Strict-YAML parity. The official reference validator parses
+    # frontmatter with strictyaml, which rejects flow style, anchors,
+    # tags and aliases. Checking it here means this linter agrees with
+    # the validator on the same file instead of saying "valid" about
+    # something the validator refuses.
+    m = FRONTMATTER_RE.match(content)
+    if m:
+        for line_no, message in check_strict_yaml(m.group(1)):
+            records.append(LintRecord(str(path), "E030", "error", message, line_no))
 
     for key in REQUIRED_KEYS:
         if key not in data:
