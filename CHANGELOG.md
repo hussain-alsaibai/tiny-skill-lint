@@ -7,6 +7,72 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-31
+
+### Fixed — the linter now accepts what the Agent Skills spec accepts
+
+The [Agent Skills specification](https://agentskills.io/specification.md) defines
+six frontmatter fields: `name`, `description`, `license`, `compatibility`,
+`metadata` and `allowed-tools`. The official reference validator (`skills-ref`)
+accepts exactly those and rejects everything else.
+
+This linter did not. It rejected **the spec's own worked example** with four
+separate defects:
+
+```
+E012 [error] line 6: cannot parse '  author: example-org'
+E008 [error] Unknown field 'compatibility'
+E008 [error] Unknown field 'metadata'
+E006 [error] Missing required field 'version'
+```
+
+A skill that `skills-ref` blesses was rejected here, and a skill this linter
+blessed was rejected there. Two tools, opposite verdicts, same file. Anyone
+adopting the spec hit it on the first skill they wrote.
+
+All four are fixed:
+
+- **Nested YAML maps now parse.** The frontmatter parser only understood an
+  indented *sequence* below an empty value, so the spec's `metadata:` block —
+  a mapping — raised `E012`. `_parse_block()` now resolves a block's shape
+  at close time and recurses, so nested mappings, sequences and block
+  scalars all parse.
+- **`compatibility`, `metadata` and `allowed-tools` are accepted.** They are
+  spec fields; they were missing from the allowed-key set entirely.
+- **`allowed-tools` is parseable at all.** The key pattern rejected hyphens,
+  so the field raised a YAML error before the key check could ever run.
+- **`version` is no longer required.** The spec requires exactly two fields:
+  `name` and `description`. `skills-ref` has no `version` field whatsoever,
+  so requiring it here meant the minimal spec skill could never pass.
+
+`metadata` values are coerced to strings, matching `skills-ref`: it reads
+`count: 3` as `'3'`, so this linter does too. Only a genuinely nested
+structure is an error.
+
+### Added
+
+- **`--spec-strict`** — report every OpenClaw extension field (E029). The
+  extensions `version`, `when_to_use`, `author`, `tags` and `triggers` stay
+  accepted, because `tiny-skill-md` scores `triggers` and `tags` and
+  `version` carries a skill's package version. They are simply surfaced
+  when you ask for spec-only conformance.
+- **Nine new codes**, E021–E029, enforcing the spec's own limits:
+  `name` ≤ 64 chars (E021), no consecutive hyphens (E022),
+  `description` ≤ 1024 chars (E023), and type/length checks for
+  `compatibility` (E024, E025), `metadata` (E026, E027) and `allowed-tools`
+  (E028).
+- **`test_spec_compliance.py`** — 31 tests pinning every defect above, plus
+  the coercion behaviour, so the linter cannot drift away from `skills-ref`
+  a second time.
+- **`examples/clean-corpus/pdf-processing/`** — the spec's worked example,
+  verbatim, so CI lints a skill the official validator accepts.
+
+### Changed
+
+- The catalogue is now 28 codes (`E001`–`E019`, `E021`–`E029`), not 19.
+- The README documents the spec field table, the `--spec-strict` flag and
+  every new code.
+
 ## [0.5.0] - 2026-12-30
 
 ### Fixed — YAML lists parse, and `triggers` is no longer an unknown field

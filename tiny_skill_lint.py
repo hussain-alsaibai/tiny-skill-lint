@@ -22,9 +22,10 @@ from dataclasses import dataclass, asdict
 from pathlib import Path
 from typing import Iterable
 
-__version__ = "0.5.0"
+__version__ = "0.6.0"
 
-# --- 19-code error catalogue (E001..E019) ---
+# --- 28-code error catalogue (E001..E019, E021..E029) ---
+# E020 lives in claim_lint.py (the opt-in --claims pass), not here.
 # Levels: 'error', 'warn', 'off'. Strict mode promotes 'warn' to 'error'.
 ERROR_CODES = {
     "E001": ("error", "Missing required field 'name'"),
@@ -46,27 +47,68 @@ ERROR_CODES = {
     "E017": ("warn",  "Description first sentence is > 100 chars"),
     "E018": ("error", "Invalid 'version' semver (E006 supersedes; retained for compat)"),
     "E019": ("error", "'name' does not match the parent directory name"),
+    "E021": ("error", "'name' exceeds 64 characters (spec limit)"),
+    "E022": ("error", "'name' contains consecutive hyphens (spec limit)"),
+    "E023": ("error", "'description' exceeds 1024 characters (spec limit)"),
+    "E024": ("error", "'compatibility' must be a string"),
+    "E025": ("error", "'compatibility' exceeds 500 characters (spec limit)"),
+    "E026": ("error", "'metadata' must be a mapping of string keys to string values"),
+    "E027": ("error", "'metadata' values must be strings"),
+    "E028": ("error", "'allowed-tools' must be a space-separated string"),
+    "E029": ("warn", "Field is an OpenClaw extension, not an Agent Skills spec field"),
 }
 
-# Allowed frontmatter keys (flat-key YAML subset, plus inline/block lists).
-# `triggers` is scored by tiny-skill-md (0..15 points); it was rejected here as
-# "unknown field" until 2026-12-30, which made a skill score 100 with one tool
-# and fail with the other. Both tools must agree on the key set.
+# Allowed frontmatter keys.
+#
+# The Agent Skills spec (https://agentskills.io/specification) defines exactly
+# six frontmatter fields: name, description, license, compatibility, metadata,
+# allowed-tools. The official reference validator (skills-ref) rejects any
+# other key outright.
+#
+# `compatibility`, `metadata` and `allowed-tools` were missing here until
+# 2026-12-31, so a skill that carried them was rejected with E008 -- even
+# though the spec documents them and its own example uses them.
+#
+# `version`, `when_to_use`, `author`, `tags` and `triggers` are OpenClaw
+# extensions, not spec fields. They stay allowed because tiny-skill-md scores
+# `triggers` (0..15) and `tags` (0..10), and because `version` carries the
+# package version of a skill that ships one. They are reported as spec
+# extensions by --spec-strict, never as errors.
 ALLOWED_KEYS = {
+    # --- Agent Skills spec fields ---
     "name",
     "description",
+    "license",
+    "compatibility",
+    "metadata",
+    "allowed-tools",
+    # --- OpenClaw extensions (non-spec, still accepted) ---
     "version",
     "when_to_use",
-    "license",
     "author",
     "tags",
     "triggers",
 }
-REQUIRED_KEYS = {"name", "description", "version"}
+
+# The spec requires exactly two fields: name and description. `version` was
+# required here until 2026-12-31, which meant every minimal, spec-conformant
+# skill -- the shape the spec documents first -- failed with E006.
+REQUIRED_KEYS = {"name", "description"}
+
+# Fields the spec defines. Anything else is an OpenClaw extension.
+SPEC_FIELDS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
+
+# Spec limits, from https://agentskills.io/specification
+MAX_NAME_LEN = 64
+MAX_DESC_LEN = 1024
+MAX_COMPATIBILITY_LEN = 500
 
 # Frontmatter delimiter
 FRONTMATTER_RE = re.compile(r"^---\s*\n(.*?\n)---\s*\n?", re.DOTALL)
-KEY_VALUE_RE = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_]*):\s*(.*)$")
+# Frontmatter keys may contain hyphens: the Agent Skills spec defines
+# `allowed-tools` with one. The key pattern rejected it as a parse error
+# (E012) until 2026-12-31.
+KEY_VALUE_RE = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_-]*):\s*(.*)$")
 SEMVER_RE = re.compile(r"^\d+\.\d+\.\d+([-.+].+)?$")
 KEBAB_RE = re.compile(r"^[a-z][a-z0-9-]*[a-z0-9]$")
 
@@ -81,11 +123,22 @@ class LintRecord:
 
 
 def _parse_simple_yaml(text):
-    """Parse a flat-key YAML subset (no nested mappings, no anchors).
+    """Parse the YAML subset used by SKILL.md frontmatter.
 
-    Lists are supported in two forms:
-      - inline:  `tags: [a, b, c]`
-      - block:   `tags:` followed by `  - a` lines
+    Supported:
+      - flat scalars:            `name: foo-bar`
+      - inline lists:            `tags: [a, b, c]`
+      - block lists:             `tags:` followed by `  - a` lines
+      - block scalars:           `description: >` or `description: |`
+      - nested mappings:         `metadata:` followed by `  author: org`
+
+    Nested mappings are required by the Agent Skills spec, whose `metadata`
+    field is defined as "a map from string keys to string values". A skill
+    carrying `metadata:` used to raise E012 on the first indented line, so
+    the linter rejected the exact frontmatter the spec documents.
+
+    Values are returned as `str` for scalars, `list[str]` for sequences, and
+    `dict[str, str]` for nested mappings.
     """
     result = {}
     current_key = None
@@ -93,32 +146,19 @@ def _parse_simple_yaml(text):
     current_style = None
 
     for line_no, raw_line in enumerate(text.splitlines(), start=1):
-        # Block-sequence item belonging to the key we are currently collecting.
-        if current_key is not None and current_style == "list":
-            item = raw_line.strip()
-            if item.startswith("- "):
-                current_value.append(_strip_yaml_scalar(item[2:].strip()))
-                continue
-            if item == "-":
-                current_value.append("")
-                continue
-            # Not a list item anymore: close the list and fall through.
-            result[current_key] = current_value if current_value else ""
-            current_key = None
-            current_value = []
-            current_style = None
-
         if current_key is not None and (raw_line.startswith(" ") or raw_line.startswith("\t")):
-            if current_style == "literal":
-                current_value.append(raw_line.strip())
+            if current_style == "block":
+                # Keep the original indentation: the block parser needs it to
+                # tell a nested mapping from a nested sequence.
+                current_value.append(raw_line)
             else:
                 current_value.append(raw_line.strip())
             continue
         if current_key is not None:
             if current_style == "literal":
                 result[current_key] = "\n".join(current_value).strip()
-            elif current_style == "list":
-                result[current_key] = current_value if current_value else ""
+            elif current_style == "block":
+                result[current_key] = _parse_block(current_value)
             else:
                 result[current_key] = " ".join(current_value).strip()
             current_key = None
@@ -134,8 +174,10 @@ def _parse_simple_yaml(text):
             current_key = key
             current_value = []
         elif value == "":
-            # A key with no inline value may introduce a block sequence.
-            current_style = "list"
+            # A key with no inline value may introduce a block sequence or a
+            # nested mapping. We cannot tell which until the next line, so
+            # collect the indented block and decide when it closes.
+            current_style = "block"
             current_key = key
             current_value = []
         else:
@@ -155,12 +197,66 @@ def _parse_simple_yaml(text):
     if current_key is not None:
         if current_style == "literal":
             result[current_key] = "\n".join(current_value).strip()
-        elif current_style == "list":
-            result[current_key] = current_value if current_value else ""
+        elif current_style == "block":
+            result[current_key] = _parse_block(current_value)
         else:
             result[current_key] = " ".join(current_value).strip()
 
     return result
+
+
+def _parse_block(lines):
+    """Interpret an indented block as a sequence or a mapping.
+
+    The Agent Skills spec defines `metadata` as "a map from string keys to
+    string values", so a nested mapping has to parse into a dict. A block
+    whose entries are all `- item` lines is a sequence; anything else is a
+    mapping. Mappings recurse, so a value that is itself a block becomes a
+    nested list or dict rather than a string.
+    """
+    content = [ln for ln in lines if ln.strip()]
+    if not content:
+        return ""
+
+    base_indent = min(len(ln) - len(ln.lstrip()) for ln in content)
+    stripped = [ln[base_indent:] for ln in content]
+
+    if all(s.strip() == "-" or s.strip().startswith("- ") for s in stripped):
+        items = []
+        for s in stripped:
+            item = s.strip()
+            if item == "-":
+                items.append("")
+            else:
+                items.append(_strip_yaml_scalar(item[2:].strip()))
+        return items
+
+    mapping = {}
+    idx = 0
+    while idx < len(stripped):
+        line = stripped[idx]
+        m = KEY_VALUE_RE.match(line.strip())
+        if not m:
+            raise ValueError("cannot parse '" + line.strip() + "'")
+        key = m.group(1)
+        value = m.group(2).strip()
+        if value == "":
+            # The value is a deeper block. Collect it and recurse. The block
+            # has already been de-indented by `base_indent`, so a deeper
+            # level is any remaining indentation.
+            deeper = []
+            idx += 1
+            while idx < len(stripped):
+                indent = len(stripped[idx]) - len(stripped[idx].lstrip())
+                if indent <= 0:
+                    break
+                deeper.append(stripped[idx])
+                idx += 1
+            mapping[key] = _parse_block(deeper) if deeper else ""
+            continue
+        mapping[key] = _strip_yaml_scalar(value)
+        idx += 1
+    return mapping
 
 
 def _strip_yaml_scalar(value):
@@ -227,6 +323,7 @@ def lint_file(path, config=None):
     """Lint a single SKILL.md file. Returns a list of LintRecord."""
     config = config or {}
     description_budget = config.get("description_budget", 800)
+    spec_strict = config.get("spec_strict", False)
     records = []
 
     try:
@@ -252,9 +349,18 @@ def lint_file(path, config=None):
     for key in data:
         if key not in ALLOWED_KEYS:
             records.append(LintRecord(str(path), "E008", "error", "Unknown field '" + key + "'", 0))
+        elif spec_strict and key not in SPEC_FIELDS:
+            records.append(LintRecord(str(path), "E029", "warn",
+                "'" + key + "' is an OpenClaw extension, not an Agent Skills spec field", 0))
 
     name = data.get("name", "")
     if name:
+        if len(name) > MAX_NAME_LEN:
+            records.append(LintRecord(str(path), "E021", "error",
+                "'name' exceeds " + str(MAX_NAME_LEN) + " characters (got " + str(len(name)) + ")", 0))
+        if "--" in name:
+            records.append(LintRecord(str(path), "E022", "error",
+                "'name' contains consecutive hyphens", 0))
         short = len(name) < 3
         upper = any(c.isupper() for c in name)
         kebab_ok = _check_kebab(name)
@@ -274,6 +380,9 @@ def lint_file(path, config=None):
         if not description.strip():
             records.append(LintRecord(str(path), "E009", "warn", "Empty 'description'", 0))
         else:
+            if len(description) > MAX_DESC_LEN:
+                records.append(LintRecord(str(path), "E023", "error",
+                    "'description' exceeds " + str(MAX_DESC_LEN) + " characters (got " + str(len(description)) + ")", 0))
             if len(description) > description_budget:
                 records.append(LintRecord(str(path), "E003", "warn", "Description exceeds " + str(description_budget) + " characters (got " + str(len(description)) + ")", 0))
             if description != description.rstrip():
@@ -296,6 +405,35 @@ def lint_file(path, config=None):
 
     if "when_to_use" not in data:
         records.append(LintRecord(str(path), "E011", "warn", "Missing 'when_to_use' (recommended)", 0))
+
+    # --- Agent Skills spec fields ---------------------------------------
+    # `compatibility`: the spec caps it at 500 characters.
+    compatibility = data.get("compatibility")
+    if compatibility is not None:
+        if not isinstance(compatibility, str):
+            records.append(LintRecord(str(path), "E024", "error",
+                "'compatibility' must be a string", 0))
+        elif len(compatibility) > MAX_COMPATIBILITY_LEN:
+            records.append(LintRecord(str(path), "E025", "error",
+                "'compatibility' exceeds " + str(MAX_COMPATIBILITY_LEN) + " characters (got " + str(len(compatibility)) + ")", 0))
+
+    # `metadata`: the spec defines it as a map from string keys to string values.
+    metadata = data.get("metadata")
+    if metadata is not None:
+        if not isinstance(metadata, dict):
+            records.append(LintRecord(str(path), "E026", "error",
+                "'metadata' must be a mapping of string keys to string values", 0))
+        else:
+            for mkey, mval in metadata.items():
+                if not isinstance(mval, str):
+                    records.append(LintRecord(str(path), "E027", "error",
+                        "'metadata." + str(mkey) + "' must be a string", 0))
+
+    # `allowed-tools`: the spec defines it as a space-separated string.
+    allowed_tools = data.get("allowed-tools")
+    if allowed_tools is not None and not isinstance(allowed_tools, str):
+        records.append(LintRecord(str(path), "E028", "error",
+            "'allowed-tools' must be a space-separated string", 0))
 
     return records
 
@@ -369,11 +507,22 @@ def main(argv=None):
         action="store_true",
         help="Also report effect claims in `description` with no named measurement (E020)",
     )
+    parser.add_argument(
+        "--spec-strict",
+        action="store_true",
+        help=(
+            "Warn on frontmatter fields that are OpenClaw extensions rather than "
+            "Agent Skills spec fields (E029). The spec allows exactly: name, "
+            "description, license, compatibility, metadata, allowed-tools."
+        ),
+    )
     args = parser.parse_args(argv)
 
     config = _load_config(args.config)
     if args.strict:
         config["strict"] = True
+    if args.spec_strict:
+        config["spec_strict"] = True
 
     paths = [Path(p) for p in args.paths]
     records = lint_paths(paths, config)

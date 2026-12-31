@@ -4,11 +4,12 @@ Zero-dependency SKILL.md tooling: a frontmatter linter **and** a prompt-injectio
 
 [![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-113%2F113-brightgreen.svg)
+[![Tests](https://img.shields.io/badge/tests-152%2F152-brightgreen.svg)
 [![CI](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml/badge.svg)](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml)
 
-`tiny-skill-lint` validates the frontmatter of `SKILL.md` files against a flat-key
-YAML subset, a 19-code error catalogue, and a `description` character-budget check.
+`tiny-skill-lint` validates the frontmatter of `SKILL.md` files against the
+[Agent Skills spec](https://agentskills.io/specification.md), a 28-code error
+catalogue, and a `description` character-budget check.
 It is a single stdlib-only file, so it drops into any repo with no dependency tree.
 
 ## Why tiny-skill-lint?
@@ -17,12 +18,59 @@ The SKILL.md convention is adopted by OpenClaw, Cursor, Goose, CodeBuddy, and mo
 internal agent frameworks. There was no schema enforcement, no quality score, and no
 CI gate. `tiny-skill-lint` is a single-file Python tool that:
 
-- Validates required fields (`name`, `description`, `version`)
+- Validates required fields (`name`, `description`) against the Agent Skills spec
+- Accepts all six spec fields, including nested `metadata` maps
 - Enforces an 800-character description budget (warn on overrun)
-- Emits against the 19-code error catalogue (`E001`–`E019`)
+- Emits against the 28-code error catalogue (`E001`–`E029`)
 - Supports CI-friendly JSON output via `--format=json`
 - Exits non-zero on errors, so it is usable as a CI gate as-is
 - Configurable via `lint.config.json`
+
+## Agent Skills spec compliance
+
+The [Agent Skills specification](https://agentskills.io/specification.md) defines
+exactly six frontmatter fields:
+
+| field | required | constraint |
+|---|---|---|
+| `name` | yes | lowercase alnum + hyphens, ≤ 64 chars, must match the parent directory |
+| `description` | yes | ≤ 1024 chars (≤ 500 recommended) |
+| `license` | no | string |
+| `compatibility` | no | string, ≤ 500 chars |
+| `metadata` | no | a map from string keys to string values |
+| `allowed-tools` | no | space-separated string (experimental) |
+
+Until 2026-12-31 this linter rejected skills that the official reference
+validator (`skills-ref`) accepts — including the spec's own worked example:
+
+```
+E012 [error] line 6: cannot parse '  author: example-org'
+E008 [error] Unknown field 'compatibility'
+E008 [error] Unknown field 'metadata'
+E006 [error] Missing required field 'version'
+```
+
+Four separate defects, one outcome: **the linter failed the spec's example**.
+The same skill was rejected by one tool and blessed by another. Both are fixed
+here, and `test_spec_compliance.py` pins every one of them.
+
+Two behaviours worth knowing:
+
+- **`version` is no longer required.** The spec requires exactly two fields.
+  A top-level `version` is still accepted (and still checked for semver) as an
+  OpenClaw extension, but its absence is not an error.
+- **`metadata` values are coerced to strings, matching `skills-ref`.** The
+  official validator reads `count: 3` as `'3'`, so this linter does too.
+  Only a genuinely nested structure is an error.
+
+`version`, `when_to_use`, `author`, `tags` and `triggers` are OpenClaw
+extensions, not spec fields. They remain accepted — `tiny-skill-md` scores
+`triggers` and `tags`, and `version` carries a skill's package version — but
+they are reported when you ask for spec-only conformance:
+
+```bash
+tiny-skill-lint skills/ --spec-strict   # E029 for each OpenClaw extension
+```
 
 ## Why also scan the body?
 
@@ -100,6 +148,9 @@ python -m tiny_skill_lint skills/ --format=json
 
 # Strict mode (warnings become errors)
 python -m tiny_skill_lint skills/ --strict
+
+# Spec-only conformance (report OpenClaw extension fields)
+python -m tiny_skill_lint skills/ --spec-strict
 ```
 
 Exit code is `1` when any record has level `error`, `0` otherwise. That makes the
@@ -134,6 +185,15 @@ JSON form usable directly as a CI gate:
 | E018 | error | Invalid `version` semver (E006 supersedes; E018 retained for compat) |
 | E019 | error | `name` does not match the parent directory name (agentskills.io spec) |
 | E020 | warn  | `description` claims an effect ("41% faster") and the file names no measurement (opt-in: `--claims`) |
+| E021 | error | `name` exceeds 64 characters (spec limit) |
+| E022 | error | `name` contains consecutive hyphens (spec limit) |
+| E023 | error | `description` exceeds 1024 characters (spec limit) |
+| E024 | error | `compatibility` must be a string |
+| E025 | error | `compatibility` exceeds 500 characters (spec limit) |
+| E026 | error | `metadata` must be a mapping |
+| E027 | error | `metadata` value must be a string (not a nested structure) |
+| E028 | error | `allowed-tools` must be a space-separated string |
+| E029 | warn  | Field is an OpenClaw extension, not an Agent Skills spec field (`--spec-strict`) |
 
 ## Claims: does the percentage have a source?
 
@@ -179,9 +239,13 @@ See [reports/2026-12-01-claims-need-a-measurement.md](reports/2026-12-01-claims-
 python -m pytest -v
 ```
 
-113 tests, stdlib only. CI runs them across Python 3.8–3.12 and then dogfoods the
+153 tests, stdlib only. CI runs them across Python 3.8–3.12 and then dogfoods the
 linter against `examples/skill-authoring/SKILL.md`, so the bundled example cannot drift away from
 what the linter accepts.
+
+`test_spec_compliance.py` is the interop suite: it pins the frontmatter shapes
+the Agent Skills spec defines, so this linter cannot drift away from the
+official `skills-ref` validator a second time.
 
 ## License
 
