@@ -25,12 +25,24 @@ jobs:
           python -m pip install --upgrade pip
           pip install -e .
           pip install pytest
+          # `build` powers the wheel-content test. Without it that test
+          # skips, and the one check that would catch a module missing from
+          # `py-modules` (a wheel that installs but dies on import) never runs.
+          pip install build
       - name: Run tests
         run: |
           # Collect by pattern, not by an explicit file list: a new test file
           # that nobody adds to this line silently never runs in CI while
           # passing locally.
           python -m pytest -v
+      - name: Strict-YAML parity against the official validator
+        run: |
+          # The differential test SKIPS when skills-ref is absent, so CI
+          # would never actually compare our verdict to the reference
+          # validator's. Install it explicitly so the parity claim is
+          # enforced here and not just asserted in the README.
+          pip install skills-ref
+          python -m pytest test_strictyaml_parity.py -v
       - name: Self-lint the bundled example (dogfood)
         run: |
           python -m tiny_skill_lint examples/skill-authoring/SKILL.md --format=json

@@ -4,11 +4,11 @@ Zero-dependency SKILL.md tooling: a frontmatter linter **and** a prompt-injectio
 
 [![Python](https://img.shields.io/badge/python-3.8%2B-blue.svg)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/tests-152%2F152-brightgreen.svg)
+[![Tests](https://img.shields.io/badge/tests-161%2F161-brightgreen.svg)
 [![CI](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml/badge.svg)](https://github.com/hussain-alsaibai/tiny-skill-lint/actions/workflows/ci.yml)
 
 `tiny-skill-lint` validates the frontmatter of `SKILL.md` files against the
-[Agent Skills spec](https://agentskills.io/specification.md), a 28-code error
+[Agent Skills spec](https://agentskills.io/specification.md), a 29-code error
 catalogue, and a `description` character-budget check.
 It is a single stdlib-only file, so it drops into any repo with no dependency tree.
 
@@ -21,7 +21,7 @@ CI gate. `tiny-skill-lint` is a single-file Python tool that:
 - Validates required fields (`name`, `description`) against the Agent Skills spec
 - Accepts all six spec fields, including nested `metadata` maps
 - Enforces an 800-character description budget (warn on overrun)
-- Emits against the 28-code error catalogue (`E001`–`E029`)
+- Emits against the 29-code error catalogue (`E001`–`E030`)
 - Supports CI-friendly JSON output via `--format=json`
 - Exits non-zero on errors, so it is usable as a CI gate as-is
 - Configurable via `lint.config.json`
@@ -70,6 +70,33 @@ they are reported when you ask for spec-only conformance:
 
 ```bash
 tiny-skill-lint skills/ --spec-strict   # E029 for each OpenClaw extension
+```
+
+## Does it agree with the official validator?
+
+The Agent Skills reference validator (`skills-ref`) parses SKILL.md
+frontmatter with **strictyaml**, a restricted YAML subset. A linter that
+disagrees with the reference implementation on the same file is worse than
+no linter, because it gives false assurance.
+
+Before `E030`, this linter said "valid" about frontmatter that `skills-ref`
+rejects — flow style (`metadata: {a: b}`), anchors, tags, and aliases. It
+now implements the subset of strictyaml's rules that actually matter for
+skill frontmatter and reports `E030` when the official validator would
+refuse the file.
+
+The rules were not guessed. Each one was confirmed by running the real
+`strictyaml` against a purpose-built fixture, and the measured rule table
+lives in [`docs/strictyaml-rules.md`](docs/strictyaml-rules.md) — including
+the constructs that are **legal** and must not be flagged (`a:b` is a plain
+scalar, `a - b` is fine, `50%` is fine, CRLF is fine, non-ASCII is fine).
+
+The parity is enforced by a differential test that runs both implementations
+over the same corpus and asserts the verdicts match. It skips rather than
+fails when `skills-ref` is not installed:
+
+```bash
+uv run --with skills-ref python -m pytest test_strictyaml_parity.py -v
 ```
 
 ## Why also scan the body?
@@ -194,6 +221,7 @@ JSON form usable directly as a CI gate:
 | E027 | error | `metadata` value must be a string (not a nested structure) |
 | E028 | error | `allowed-tools` must be a space-separated string |
 | E029 | warn  | Field is an OpenClaw extension, not an Agent Skills spec field (`--spec-strict`) |
+| E030 | error | Frontmatter is not valid strict YAML (the official `skills-ref` validator rejects it) |
 
 ## Claims: does the percentage have a source?
 
