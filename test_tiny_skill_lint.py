@@ -41,12 +41,18 @@ class TestRequiredFields(unittest.TestCase):
         codes = [r.code for r in recs]
         self.assertIn("E002", codes)
 
-    def test_missing_version(self):
+    def test_missing_version_is_allowed(self):
+        # The Agent Skills spec requires exactly two fields: name and
+        # description. `version` is not a spec field, so requiring it meant
+        # every minimal, spec-conformant skill failed with E006. A skill
+        # that omits `version` is valid; a skill that *has* a malformed one
+        # is still caught by E006/E018.
         p = make_skill("---\nname: foo-bar\ndescription: A test.\n---\n")
         recs = tsl.lint_file(p)
         codes = [r.code for r in recs]
-        # Missing version -> E006 (semver required)
-        self.assertIn("E006", codes)
+        self.assertNotIn("E006", codes)
+        self.assertNotIn("E001", codes)
+        self.assertNotIn("E002", codes)
 
     def test_good_minimal(self):
         p = make_skill(GOOD)
@@ -306,12 +312,22 @@ class TestFirstSentenceRegression(unittest.TestCase):
 
 
 class TestErrorCatalogue(unittest.TestCase):
-    def test_19_codes_present(self):
-        self.assertEqual(len(tsl.ERROR_CODES), 19)
+    def test_28_codes_present(self):
+        # E001-E019 (19 codes) plus E021-E029 (9 spec-compliance codes).
+        # E020 is the opt-in claims code and lives in claim_lint.py.
+        self.assertEqual(len(tsl.ERROR_CODES), 28)
 
     def test_codes_are_e001_to_e019(self):
         for i in range(1, 20):
             self.assertIn(f"E{i:03d}", tsl.ERROR_CODES)
+
+    def test_spec_codes_are_e021_to_e029(self):
+        for i in range(21, 30):
+            self.assertIn(f"E{i:03d}", tsl.ERROR_CODES)
+
+    def test_e020_is_not_in_the_catalogue(self):
+        # E020 belongs to claim_lint.py, not the frontmatter catalogue.
+        self.assertNotIn("E020", tsl.ERROR_CODES)
 
 
 class TestDirectoryNameMatch(unittest.TestCase):
