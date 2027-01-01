@@ -36,6 +36,16 @@ jobs:
           # passing locally.
           python -m pytest -v
       - name: Strict-YAML parity against the official validator
+        # `skills-ref` requires Python >= 3.11 -- every published version
+        # of it does -- and this job still runs on 3.8/3.9/3.10 so the
+        # package's own floor stays covered. On those rows the install
+        # cannot resolve, so the parity step is skipped rather than
+        # failing the build. It runs for real on 3.11/3.12.
+        #
+        # The row list is spelled out rather than compared with `>=`:
+        # `matrix.python-version` is a string, and a string comparison
+        # against '3.11' is not the numeric comparison it looks like.
+        if: contains(fromJSON('["3.11", "3.12"]'), matrix.python-version)
         run: |
           # The differential test SKIPS when skills-ref is absent, so CI
           # would never actually compare our verdict to the reference
